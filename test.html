@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>檢查 chem.js</title>
+<style>
+:root{color-scheme:light dark;--paper:#ffffff;--ink:#10242b;--ink2:#43595f;--tint:#0a6584;--on-tint:#ffffff;--alert:#b3300c;--line:rgba(16,36,43,.16)}
+@media (prefers-color-scheme:dark){:root{--paper:#17191b;--ink:#f1f6f8;--ink2:#b3c4ca;--tint:#7fd0ea;--on-tint:#06222c;--alert:#ffab8a;--line:rgba(255,255,255,.2)}}
+*{box-sizing:border-box}
+html{font-size:106.25%}
+body{max-width:52rem;margin:0 auto;padding:28px 20px 60px;background:var(--paper);color:var(--ink);font:1rem/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang TC","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif}
+h1{margin:0 0 4px;font-size:1.65rem}
+h2{margin:32px 0 6px;font-size:1.15rem}
+p{margin:0 0 8px;color:var(--ink2)}
+#sum{font-size:1.15rem;font-weight:600;color:var(--ink)}
+ul{margin:0;padding:0;list-style:none}
+li{display:flex;flex-wrap:wrap;gap:0 14px;padding:7px 0;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+li b{flex:none;width:3.2rem;font-weight:600;color:var(--tint)}
+li span{flex:1 1 9rem}
+li em{flex:3 1 16rem;font-style:normal;color:var(--ink2)}
+.no b,.no em{color:var(--alert)}
+.skip b{color:var(--ink2)}
+button{height:44px;padding:0 18px;border:0;border-radius:22px;background:var(--tint);color:var(--on-tint);font:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--tint);outline-offset:2px}
+</style>
+</head>
+<body>
+<h1>檢查 chem.js</h1>
+<p id="sum" role="status">檢查中…</p>
+<p>改過 chem.js 之後打開這頁。全部通過才上線；有不符的，按「複製結果」就能整份貼給別人看。</p>
+<button id="copy" type="button">複製結果</button>
+<h2>形狀：和已知的鍵長、角度比</h2><ul id="shape"></ul>
+<h2>手性（左右手）：楔形鍵的讀法和估算結果</h2><ul id="hand"></ul>
+<h2>PubChem 真實分子</h2>
+<p>「讀法」是把 PubChem 平面圖的楔形鍵讀出來，和它的立體座標對；「估算」是只用平面圖重新估一次 3D，手性要相同。後面是估算值和 PubChem 立體座標的平均差距（不含氫）。</p>
+<ul id="real"></ul>
+
+<script src="chem.js"></script>
+<script>
+const $ = id => document.getElementById(id), tally = {shape:[0, 0], hand:[0, 0], real:[0, 0]}, NAMES = {shape:'形狀', hand:'手性', real:'PubChem'};
+function row(box, state, name, detail){   // state：true 通過、false 不符、null 跳過
+  const li = document.createElement('li'), put = (tag, t) => { const n = document.createElement(tag); n.textContent = t; li.append(n); };
+  put('b', state===null ? '跳過' : state ? '通過' : '不符'); put('span', name); put('em', detail);
+  li.className = state===null ? 'skip' : state ? '' : 'no'; $(box).append(li);
+  if (state!==null){ tally[box][1]++; if (state) tally[box][0]++; }
+}
+const summary2 = () => Object.keys(tally).map(k => `${NAMES[k]} ${tally[k][0]}/${tally[k][1]}`).join('、');
+
+/* 量測 */
+const P = (m, i) => m.atoms[i].p, size = v => Math.hypot(...v), DEG = 180/Math.PI;
+const dist = (m, i, j) => size(minus(P(m, i), P(m, j)));
+const angle = (m, i, c, j) => { const a = minus(P(m, i), P(m, c)), b = minus(P(m, j), P(m, c)); return Math.acos(Math.max(-1, Math.min(1, dot(a, b)/size(a)/size(b))))*DEG; };
+const twist = (m, i, j, k, l) => { const a = minus(P(m, j), P(m, i)), b = minus(P(m, k), P(m, j)), c = minus(P(m, l), P(m, k)), x = cross(a, b), y = cross(b, c); return Math.abs(Math.atan2(dot(a, y)*size(b), dot(x, y))*DEG); };
+const near = (name, got, want, slack, unit) => row('shape', Math.abs(got-want)<=slack, name, `${got.toFixed(unit==='Å' ? 2 : 1)} ${unit}，已知 ${want} ${unit}`);
+const make = (atoms, bonds) => build3D(M(atoms, bonds)), star = (e, f, n) => make([[e, 0, 0], ...Array.from({length:n}, (_, i) => [f, Math.cos(i*2*Math.PI/n), Math.sin(i*2*Math.PI/n)])], Array.from({length:n}, (_, i) => [0, i+1, 1]));
+
+/* 1. 形狀 */
+{
+  let m = make([['O',0,0]], []); near('水 H–O–H', angle(m, 1, 0, 2), 104.5, 1, '°'); near('水 O–H', dist(m, 0, 1), .96, .02, 'Å');
+  m = make([['N',0,0]], []); near('氨 H–N–H', angle(m, 1, 0, 2), 107, 1, '°');
+  m = make([['C',0,0]], []); near('甲烷 H–C–H', angle(m, 1, 0, 2), 109.5, 1, '°');
+  m = make([['O',0,0], ['C',1,0], ['O',2,0]], [[0,1,2], [1,2,2]]); near('二氧化碳 O–C–O', angle(m, 0, 1, 2), 180, 1, '°'); near('二氧化碳 C=O', dist(m, 0, 1), 1.16, .02, 'Å');
+  m = make([['C',0,0], ['C',1,0]], [[0,1,2]]); near('乙烯 C=C', dist(m, 0, 1), 1.33, .02, 'Å');
+  m = make([['C',0,0], ['C',1,0]], [[0,1,3]]); near('乙炔 H–C–C', angle(m, 2, 0, 1), 180, 1, '°');
+  m = build3D(SAMPLES['苯']); near('苯 C–C', dist(m, 0, 1), 1.39, .02, 'Å'); near('苯環平面（扭角）', twist(m, 0, 1, 2, 3), 0, 1, '°');
+  m = build3D(SAMPLES['環己烷']); near('環己烷椅型（扭角）', twist(m, 0, 1, 2, 3), 55, 3, '°');
+  const four = [['C',0,0], ['C',.87,.5], ['C',1.73,0], ['C',2.6,.5]];
+  near('丁烷伸展（扭角）', twist(make(four, [[0,1,1], [1,2,1], [2,3,1]]), 0, 1, 2, 3), 180, 3, '°');
+  near('反-2-丁烯（扭角）', twist(make(four, [[0,1,1], [1,2,2], [2,3,1]]), 0, 1, 2, 3), 180, 2, '°');
+  near('順-2-丁烯（扭角）', twist(make([['C',0,-.87], ['C',.5,0], ['C',1.5,0], ['C',2,-.87]], [[0,1,1], [1,2,2], [2,3,1]]), 0, 1, 2, 3), 0, 2, '°');
+  m = star('S', 'F', 6); near('六氟化硫 S–F', dist(m, 0, 1), 1.56, .03, 'Å'); near('六氟化硫相鄰夾角', Math.min(...[2,3,4,5,6].map(i => angle(m, 1, 0, i))), 90, 1, '°');
+}
+
+/* 2. 手性。order 是由高到低的前三個取代基 */
+const RS = (m, c, order) => handed(P(m, c), ...order.map(i => P(m, i))) > 0 ? 'S' : 'R';
+{
+  const same = (name, got, want) => row('hand', got===want, name, `${got}，應為 ${want}`), flip = m => ({...m, bonds:m.bonds.map(b => ({...b, s:{1:6, 6:1}[b.s] || 0}))});
+  const ala = SAMPLES['L-丙胺酸'], glc = SAMPLES['β-D-葡萄糖'], sugar = [[4,[5,6,3]], [3,[7,4,2]], [2,[8,3,1]], [1,[9,0,2]], [0,[5,1,10]]];
+  same('L-丙胺酸', RS(build3D(ala), 0, [3, 2, 1]), 'S'); same('楔形換成虛線（D-丙胺酸）', RS(build3D(flip(ala)), 0, [3, 2, 1]), 'R');
+  { const m = build3D(glc); same('β-D-葡萄糖 C1 到 C5', sugar.map(([c, o]) => RS(m, c, o)).join(' '), 'R R S S R'); }
+  const mark = m => [...centres(m).marks.values()].join('') || '沒有標記', tri = (ax, ay, bx, by, s=1) => M([['C',0,0], ['N',0,1], ['O',ax,ay], ['F',bx,by]], [[0,1,1,s], [0,2,1], [0,3,1]]);
+  same('沒畫楔形鍵的手性中心', mark(tri(.87, -.5, -.87, -.5, 0)), '*'); same('正常畫法', mark(tri(.87, -.5, -.87, -.5)), '沒有標記');
+  same('T 形畫法（讀不出方向）', mark(tri(1, 0, -1, 0)), '?'); same('楔形鍵夾在小角裡（讀不出方向）', mark(tri(.87, .5, -.87, .5)), '?');
+  const cyc = (s1, s2) => { const h = ring(6).map(a => [a.e, a.x, a.y]); return M([...h, ['C', 0, 2], ['C', 0, -2]], [...ringBonds(6).map(b => [b.a, b.b, 1]), [0,6,1,s1], [3,7,1,s2]]); };
+  const side = m => { const c = [0,1,2].map(k => [0,1,2,3,4,5].reduce((t, i) => t+P(m, i)[k], 0)/6), n = [0,1,2,3,4,5].map(i => cross(minus(P(m, i), c), minus(P(m, (i+1)%6), c))).reduce((a, b) => a.map((v, k) => v+b[k])); return dot(minus(P(m, 6), P(m, 0)), n)*dot(minus(P(m, 7), P(m, 3)), n)>0 ? '同側' : '異側'; };
+  same('順-1,4-二甲基環己烷', side(build3D(cyc(1, 1))), '同側'); same('反-1,4-二甲基環己烷', side(build3D(cyc(1, 6))), '異側');
+  same('1,4-二甲基環己烷沒畫方向', mark(cyc(0, 0)), '**'); same('甲基環己烷不是手性中心', mark(M([...ring(6).map(a => [a.e, a.x, a.y]), ['C', 0, 2]], [...ringBonds(6).map(b => [b.a, b.b, 1]), [0,6,1]])), '沒有標記');
+}
+
+/* 3. PubChem。一次查一個並停一下，不超過它每秒 5 個請求的上限 */
+const REAL = ['L-alanine', 'D-alanine', 'L-tartaric acid', 'dexibuprofen', 'thalidomide', 'L-menthol', 'beta-D-glucopyranose', 'sucrose', 'penicillin G', 'testosterone', 'cholesterol', 'morphine', 'quinine'];
+async function compare(name){
+  const r = await lookup(name), flat = stripH(r.flat), S = centres(flat), loose = [...S.marks.values()], title = `${name}（CID ${r.cid}）`;
+  if (!r.solid || r.solid.atoms.length!==r.flat.atoms.length || r.solid.atoms.some((a, i) => a.e!==r.flat.atoms[i].e)) return row('real', null, title, '沒有原子順序相同的立體資料可以比');
+  const real = {atoms:r.solid.atoms.map(a => ({e:a.e, p:[a.x, a.y, a.z]}))}, mine = build3D(flat, S), id = i => flat.from[i], sign = v => Math.sign(v);
+  const read = S.read.filter(({c, n, side}) => sign(handed(P(real, id(c)), ...n.map(i => P(real, id(i)))))===side).length;
+  const kept = S.read.filter(({c, n, side}) => sign(handed(P(mine, c), ...n.map(i => P(mine, i))))===side).length;
+  const heavy = i => flat.atoms[i].e!=='H', bonds = flat.bonds.filter(b => heavy(b.a) && heavy(b.b)), mean = v => v.length ? v.reduce((a, b) => a+b)/v.length : 0;
+  const dL = mean(bonds.map(b => Math.abs(dist(mine, b.a, b.b) - dist(real, id(b.a), id(b.b)))));
+  const dA = mean(flat.atoms.flatMap((_, c) => { const n = bonds.filter(b => b.a===c || b.b===c).map(b => b.a===c ? b.b : b.a); return n.flatMap((i, x) => n.slice(x+1).map(j => Math.abs(angle(mine, i, c, j) - angle(real, id(i), id(c), id(j))))); }));
+  const total = S.read.length, vague = loose.filter(m => m==='?').length;
+  row('real', read===total && kept===total && !vague && mine.good, title, `指定的中心 ${total} 個：讀法 ${read}/${total}、估算 ${kept}/${total}` + (loose.length-vague ? `；PubChem 沒指定 ${loose.length-vague} 個` : '') + (vague ? `；讀不出方向 ${vague} 個` : '') + (mine.good ? '' : '；形狀沒有排好') + `；鍵長差 ${dL.toFixed(3)} Å、角度差 ${dA.toFixed(1)}°`);
+}
+(async () => {
+  for (const name of REAL){
+    $('sum').textContent = `${summary2()}，正在查 ${name}…`;
+    try { await compare(name); } catch (e) { row('real', null, name, e.message); }
+    await new Promise(r => setTimeout(r, 1100));
+  }
+  const bad = Object.values(tally).some(([a, b]) => a<b), none = !tally.real[1];
+  $('sum').textContent = `${summary2()}。` + (bad ? '有不符的項目，先不要上線。' : none ? 'PubChem 的部分沒有跑到，請確認網路後重新整理。' : '全部通過。');
+})();
+$('copy').onclick = async () => {
+  const text = [$('sum').textContent, ...[...document.querySelectorAll('li')].map(li => [...li.children].map(c => c.textContent).join('｜'))].join('\n');
+  try { await navigator.clipboard.writeText(text); $('copy').textContent = '已複製'; } catch { $('copy').textContent = '複製失敗，請直接選取文字'; }
+  setTimeout(() => { $('copy').textContent = '複製結果'; }, 2000);
+};
+</script>
+</body>
+</html>

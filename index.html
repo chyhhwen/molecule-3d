@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>畫分子，看立體</title>
+<meta name="description" content="在瀏覽器畫化學結構式，立刻看到分子的立體形狀；也可以用英文名稱或 CAS 編號查 PubChem。">
+<meta name="theme-color" content="#cfe5ee" media="(prefers-color-scheme:light)">
+<meta name="theme-color" content="#153642" media="(prefers-color-scheme:dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 4l10.4 6v12L16 28 5.6 22V10z' fill='%23cfe5ee' stroke='%230a6584' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+/* 顏色只在這裡改；畫板和 3D 也讀這些變數，所以要寫滿六位數 */
+:root{
+  color-scheme:light dark;
+  --paper:#ffffff; --stage:#cfe5ee; --glow:#e6f2f7;
+  --ink:#10242b; --ink2:#43595f; --tint:#0a6584; --on-tint:#ffffff; --alert:#b3300c;
+  --fill:rgba(16,36,43,.07); --line:rgba(16,36,43,.16); --glass:rgba(255,255,255,.74)
+}
+@media (prefers-color-scheme:dark){:root{
+  --paper:#17191b; --stage:#153642; --glow:#1d4655;
+  --ink:#f1f6f8; --ink2:#b3c4ca; --tint:#7fd0ea; --on-tint:#06222c; --alert:#ffab8a;
+  --fill:rgba(255,255,255,.1); --line:rgba(255,255,255,.2); --glass:rgba(44,51,55,.76)
+}}
+@media (prefers-reduced-transparency:reduce),(prefers-contrast:more){:root{--glass:var(--paper);--line:var(--ink2)}}
+
+*{box-sizing:border-box;min-width:0}
+html{font-size:106.25%}  /* 17px，會跟著瀏覽器的字級設定放大 */
+body{margin:0;background:var(--paper);color:var(--ink);-webkit-font-smoothing:antialiased;
+  font:1rem/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang TC","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif}
+h1,h2,p{margin:0}
+sub,sup{font-size:.62em;line-height:0}
+
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);height:100vh;height:100dvh;min-height:22rem}
+section{position:relative;display:flex;flex-direction:column;min-height:0}
+.canvas{position:relative;flex:1;min-height:0}
+.canvas>svg,.canvas>canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+
+button,input,select{font:inherit;color:inherit}
+button,select{cursor:pointer}
+button{height:44px;min-width:28px;padding:0 10px;border:3px solid transparent;border-radius:22px;background:none;background-clip:padding-box;white-space:nowrap;touch-action:manipulation;transition:transform .12s}
+button:active{transform:scale(.95)}
+@media (hover:hover){button:hover{background-color:var(--fill)}button[aria-pressed=true]:hover,#go:hover{filter:brightness(1.12)}}
+button[aria-pressed=true],#go{background-color:var(--tint);color:var(--on-tint)}
+@media (prefers-reduced-motion:reduce){button{transition:none}button:active{transform:none}}
+button:disabled{opacity:.6;cursor:default}
+:focus-visible{outline:3px solid var(--tint);outline-offset:2px}
+
+/* 模糊只用在浮在內容上的控制項 */
+.glass{display:flex;border-radius:22px;background:var(--glass);box-shadow:0 0 0 .5px var(--line),0 6px 20px rgba(0,0,0,.13);
+  -webkit-backdrop-filter:blur(18px) saturate(1.7);backdrop-filter:blur(18px) saturate(1.7)}
+.glass svg{display:block;width:24px;height:24px;margin:auto;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.glass .solid{fill:currentColor}
+
+#paper header{padding:22px 24px 0}
+h1{font-size:1.65rem;line-height:1.15;font-weight:600;letter-spacing:-.01em;margin-bottom:14px}
+.row{display:flex;gap:8px}
+form{display:flex;flex:1;max-width:30rem;border-radius:22px;background:var(--fill)}
+#q{flex:1;height:44px;padding:0 4px 0 18px;border:0;border-radius:22px;background:none;-webkit-appearance:none;appearance:none}
+#q::placeholder{color:var(--ink2);opacity:1}
+#go{padding:0 14px}
+select{flex:none;width:5.3rem;height:44px;padding:0 0 0 16px;border:0;border-radius:22px;-webkit-appearance:none;appearance:none;background:var(--fill)}
+select{background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(-45deg,transparent 50%,currentColor 50%);
+  background-position:calc(100% - 20px) 20px,calc(100% - 14px) 20px;background-size:6px 6px;background-repeat:no-repeat}  /* 向下的小箭頭 */
+option{color:var(--ink);background:var(--paper)}
+
+#ed{cursor:crosshair}
+#ed line{stroke:var(--ink);stroke-width:2;stroke-linecap:round}
+#ed polygon{fill:var(--ink)}
+#ed text{font-weight:600;-webkit-user-select:none;user-select:none}
+#ed .hot{stroke:var(--tint);fill:var(--tint);stroke-width:20;opacity:.2}
+#ed circle.hot{stroke:none}
+#ed .ghost{stroke:var(--tint)}
+#ed .over{fill:var(--alert);opacity:.18}
+#ed .mark{fill:var(--alert);font-size:24px}
+#edit{position:absolute;top:12px;right:24px}
+#hint{position:absolute;left:0;right:0;bottom:10px;padding:0 20px;text-align:center;pointer-events:none;font-size:.88rem;color:var(--ink2);text-shadow:0 0 3px var(--paper),0 0 3px var(--paper),0 0 6px var(--paper)}
+.bad{color:var(--alert)!important;font-weight:600}
+#palettes{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;padding:4px 16px 20px}
+#palettes .glass{max-width:100%}
+#elements button{position:relative;width:40px;padding:0 0 7px;font-weight:600}
+#elements i{position:absolute;left:50%;bottom:5px;width:7px;height:7px;margin-left:-3.5px;border-radius:50%;box-shadow:0 0 0 1px var(--line)}
+#shapes button{width:44px;padding:0}
+
+#stage{background:radial-gradient(90% 75% at 50% 42%,var(--glow),var(--stage))}
+#views{position:absolute;z-index:1;top:16px;right:16px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;font-size:.88rem}
+#fail{position:absolute;inset:0;display:none;place-content:center;padding:24px;text-align:center}
+#gl{cursor:grab}
+#gl:active{cursor:grabbing}
+.result{padding:0 24px 20px}
+.result header{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 14px}
+h2{font-size:2rem;line-height:1.25;font-weight:600;letter-spacing:-.01em}
+#mw{color:var(--ink2)}
+#msg{min-height:1.4em;font-variant-numeric:tabular-nums}
+#src{min-height:1.4em;font-size:.8rem;color:var(--ink2)}
+
+@media (max-width:820px){
+  main{grid-template:minmax(14rem,42vh) minmax(0,1fr)/100%;grid-template-rows:minmax(14rem,42dvh) minmax(0,1fr);min-height:35rem}
+  #stage{order:-1}
+  h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  #paper header{padding:10px 12px 0}
+  #palettes{gap:6px;padding:2px 12px 10px}
+  #palettes .glass{width:100%;max-width:30rem}
+  #elements button,#shapes button{flex:1 1 0}
+  form{max-width:none}
+  #edit{top:8px;right:12px}
+  #views{position:static;padding:10px 12px 0}
+  .result{padding:0 16px 8px}
+  h2{font-size:1.4rem}
+  #mw,#msg{font-size:.88rem}
+}
+@media (max-height:560px){h1{display:none}#paper header{padding-top:10px}#palettes{padding-bottom:10px}#views{position:static;padding:10px 16px 0}}
+</style>
+</head>
+<body>
+<main>
+  <section id="paper" aria-label="結構式">
+    <header>
+      <h1>畫分子，看立體</h1>
+      <div class="row">
+        <form id="find" role="search">
+          <input id="q" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="化合物的英文名稱或 CAS 編號" placeholder="英文名稱或 CAS">
+          <button id="go">查詢</button>
+        </form>
+        <select id="samples" aria-label="載入範例"><option value="">範例</option></select>
+      </div>
+    </header>
+    <div class="canvas">
+      <svg id="ed" role="img" aria-label="結構式畫板"></svg>
+      <div class="glass" id="edit" role="toolbar" aria-label="編輯"></div>
+      <p id="hint" role="status"></p>
+    </div>
+    <div id="palettes">
+      <div class="glass" id="elements" role="toolbar" aria-label="元素"></div>
+      <div class="glass" id="shapes" role="toolbar" aria-label="鍵、環、電荷"></div>
+    </div>
+  </section>
+  <section id="stage" aria-label="立體模型">
+    <div id="views"><div class="glass" id="style" role="group" aria-label="模型樣式"></div><div class="glass" id="show" role="toolbar" aria-label="顯示"></div></div>
+    <div class="canvas" id="box">
+      <canvas id="gl" role="img" aria-label="可以轉動的分子模型"></canvas><canvas id="ov" aria-hidden="true" style="pointer-events:none"></canvas>
+      <p id="fail">3D 顯示不出來：three.js 沒有載入，或瀏覽器不支援 WebGL。畫板仍然可以用。</p>
+    </div>
+    <div class="result">
+      <header><h2 id="formula"></h2><span id="mw"></span></header>
+      <p id="msg" role="status"></p>
+      <p id="src"></p>
+    </div>
+  </section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="chem.js"></script>
+<script>
+/* ========== 1. 狀態與顏色 ========== */
+const $ = id => document.getElementById(id);
+const night = matchMedia('(prefers-color-scheme:dark)'), calm = matchMedia('(prefers-reduced-motion:reduce)');
+let mol = structuredClone(SAMPLES['阿斯匹靈']), stereo = centres(mol), past = [], tool = 'C', ticket = 0, timer = 0;
+
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const rgb = c => [c>>16 & 255, c>>8 & 255, c & 255];
+const lum = c => rgb(c).map(v => (v /= 255) <= .04045 ? v/12.92 : ((v+.055)/1.055)**2.4).reduce((t, v, i) => t + v*[.2126, .7152, .0722][i], 0);
+const contrast = (a, b) => (Math.max(lum(a), lum(b))+.05) / (Math.min(lum(a), lum(b))+.05);
+function against(c, name, least){  // 元素的慣用色在背景上不夠清楚時，往黑或白調到對比足夠
+  const bg = parseInt(css(name).slice(1), 16), to = lum(bg)>.3 ? 0 : 255;
+  for (let k=0; k<=1; k+=.05){ const m = rgb(c).reduce((t, v) => t*256 + Math.round(v+(to-v)*k), 0); if (contrast(m, bg)>=least) return m; }
+  return to ? 0xffffff : 0;
+}
+const memo = {}, once = (key, make) => memo[key+night.matches] ??= make();
+const letter = e => e==='C' || e==='H' ? 'var(--ink)' : once('2'+e, () => '#'+against(el(e).c, '--paper', 4.5).toString(16).padStart(6, '0'));
+const ball = e => e==='H' || !night.matches ? el(e).c : once('3'+e, () => against(el(e).c, '--stage', 3));
+
+/* ========== 2. 文字 ========== */
+const put = (id, text, bad=false) => { $(id).textContent = text; $(id).classList.toggle('bad', bad); };
+const hint = (text, bad) => put('hint', text, bad);   // 畫板下方：怎麼畫、哪裡有問題
+const say = (text, bad) => put('msg', text, bad);     // 模型下方：量測結果
+const MEASURE = '點 2、3、4 個原子，量距離、角度、二面角。';
+
+function showFormula(full, mw, name){
+  const s = summary(full), out = $('formula'), small = (tag, t) => { const n = document.createElement(tag); n.textContent = t; out.append(n); };
+  out.replaceChildren(); s.parts.forEach(([e, n]) => { out.append(e); if (n>1) small('sub', n); });
+  if (s.q) small('sup', (Math.abs(s.q)>1 ? Math.abs(s.q) : '') + (s.q>0 ? '+' : '−'));
+  $('mw').textContent = [name, mw || s.mass ? `${mw || s.mass.toFixed(2)} g/mol` : ''].filter(Boolean).join(' · ');
+}
+function drawingNote(who){        // 立體中心交代清楚了沒；都清楚就顯示目前工具的用法
+  const count = m => [...stereo.marks.values()].filter(v => v===m).length, loose = count('*');
+  if (count('?')) return hint('標 ? 的楔形鍵讀不出方向：改到比較空的那一側，或把氫也畫出來。', true);
+  hint(loose ? `標 * 的 ${loose} 個原子${who}，3D 只是其中一種。` : TOOLS[tool][1]);
+}
+function estimate(name){          // 用 chem.js 估算 3D
+  const odd = mol.atoms.find(a => !EL[a.e]), heavy = mol.atoms.filter(a => a.e!=='H').length;
+  const stop = !mol.atoms.length ? '點一下放第一個原子，按住拖曳可以拉出鍵。'
+    : valence(mol).some(v => v.bad) ? '紅色原子的鍵太多，修正後才會更新 3D。'
+    : pieces(mol)>1 ? '有幾塊沒有連在一起，連成一個分子才會更新 3D。鹽類沒有單一分子的形狀。'
+    : odd ? `還不支援估算含 ${odd.e} 的結構。`
+    : heavy>MAX_HEAVY ? `自己估算最多 ${MAX_HEAVY} 個原子（不含氫）。` : '';
+  showFormula(stereo.full, 0, name);
+  if (stop){ view.show(null); say(''); put('src', ''); return hint(stop, mol.atoms.length>0); }
+  const r = build3D(mol, stereo); view.show(r);
+  put('src', '本頁依結構式估算，看形狀用，數值不要寫進報告。');
+  if (r.rough) say('中心原子有孤對電子且配位數高，這個形狀估得不準。', true);
+  else if (!r.good) say('結構太擠，或楔形鍵互相矛盾，這個形狀只能參考。', true);
+  else say(MEASURE);
+  drawingNote('還沒畫楔形鍵');
+}
+
+/* ========== 3. 2D 畫板 ========== */
+const ed = $('ed'), NONE = {ai:-1, bi:-1}, RINGS = {benzene:[6, true], ring6:[6, false], ring5:[5, false]};
+let cam = {s:50, x:0, y:0, w:0}, drag = null, hot = NONE;   // cam 是座標換成畫面的比例與位移；hot 是游標會作用到的原子或鍵
+
+const refresh = () => { hot = NONE; stereo = centres(mol); draw(); };
+function changed(){ ticket++; refresh(); clearTimeout(timer); timer = setTimeout(() => estimate(), 250); }
+function remember(){ past.push(JSON.stringify({mol, cam})); if (past.length>100) past.shift(); }
+function load(m){ ticket++; clearTimeout(timer); remember(); mol = structuredClone(m); fit(); refresh(); }
+function undo(){ if (!past.length) return; ({mol, cam} = JSON.parse(past.pop())); if (cam.w!==ed.clientWidth) fit(); changed(); }
+
+function fit(){
+  const w = ed.clientWidth, h = ed.clientHeight; if (!w) return;
+  if (!mol.atoms.length){ cam = {s:50, x:w/2, y:h/2, w}; return; }
+  const X = mol.atoms.map(a => a.x), Y = mol.atoms.map(a => a.y), x0 = Math.min(...X), x1 = Math.max(...X), y0 = Math.min(...Y), y1 = Math.max(...Y);
+  const s = Math.min(60, (w-90)/Math.max(x1-x0, .1), (h-Math.min(100, h*.45))/Math.max(y1-y0, .1));
+  cam = {s, x:w/2 - s*(x0+x1)/2, y:h/2-6 + s*(y0+y1)/2, w};
+}
+const px = a => [cam.x + a.x*cam.s, cam.y - a.y*cam.s];
+const at = e => { const r = ed.getBoundingClientRect(); return {x:(e.clientX-r.left-cam.x)/cam.s, y:-(e.clientY-r.top-cam.y)/cam.s}; };
+const add = (tag, attrs, text) => { const n = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in attrs) n.setAttribute(k, attrs[k]); if (text!==undefined) n.textContent = text; ed.append(n); };
+const SUB = n => String(n).replace(/\d/g, d => '₀₁₂₃₄₅₆₇₈₉'[d]);
+
+function draw(){
+  ed.replaceChildren(); const val = valence(mol), nb = mol.atoms.map(() => []), P = mol.atoms.map(px);
+  mol.bonds.forEach(b => { nb[b.a].push(b.b); nb[b.b].push(b.a); });
+  const shown = mol.atoms.map((a, i) => a.e!=='C' || a.q || !nb[i].length || val[i].bad);
+  const line = (p, q, cls) => add('line', {x1:p[0], y1:p[1], x2:q[0], y2:q[1], ...(cls && {class:cls})});
+  const z = Math.max(.62, Math.min(1, cam.s/42));   // 分子很大時，字、楔形和線距跟著縮，才不會擠成一團
+  if (P[hot.ai]) add('circle', {cx:P[hot.ai][0], cy:P[hot.ai][1], r:17, class:'hot'});
+  else if (mol.bonds[hot.bi]) line(P[mol.bonds[hot.bi].a], P[mol.bonds[hot.bi].b], 'hot');
+  mol.bonds.forEach(b => {
+    let p = P[b.a], q = P[b.b]; const d = Math.hypot(q[0]-p[0], q[1]-p[1])||1, u = [(q[0]-p[0])/d, (q[1]-p[1])/d], n = [-u[1], u[0]], cut = Math.min(11*z, d*.3);
+    if (shown[b.a]) p = [p[0]+u[0]*cut, p[1]+u[1]*cut]; if (shown[b.b]) q = [q[0]-u[0]*cut, q[1]-u[1]*cut];
+    const on = (t, k=0) => [p[0]+(q[0]-p[0])*t+n[0]*k, p[1]+(q[1]-p[1])*t+n[1]*k];   // 沿著鍵走 t，往旁邊偏 k 像素
+    if (b.s===1) add('polygon', {points:[on(0), on(1, 5.5*z), on(1, -5.5*z)].join(' ')});
+    else if (b.s===6) for (let k=1; k<=7; k++) line(on(k/7, .8*k*z), on(k/7, -.8*k*z));
+    else if (b.o===1) line(on(0), on(1));
+    else if (b.o===3) for (const k of [0, 5*z, -5*z]) line(on(0, k), on(1, k));
+    else { // 第二條線畫在鄰居較多的那側（環內）
+      const mid = on(.5), side = Math.sign([...nb[b.a], ...nb[b.b]].filter(i => i!==b.a && i!==b.b).reduce((t, i) => t + Math.sign(Math.round((P[i][0]-mid[0])*n[0] + (P[i][1]-mid[1])*n[1])), 0));
+      if (side && nb[b.a].length>1 && nb[b.b].length>1){ line(on(0), on(1)); line(on(.1, 6*z*side), on(.9, 6*z*side)); }
+      else for (const k of [3*z, -3*z]) line(on(0, k), on(1, k));
+    }
+  });
+  mol.atoms.forEach((a, i) => {
+    if (!shown[i]) return; const [x, y] = P[i], h = val[i].h, X = j => mol.atoms[j].x - a.x;
+    const left = nb[i].length ? nb[i].some(j => X(j)>.1) && !nb[i].some(j => X(j)<-.1) : el(a.e).ve>5;   // 鍵都在右邊時氫寫左邊；單獨一個時寫成 H₂O、HCl、NH₃
+    const H = h ? 'H'+(h>1 ? SUB(h) : '') : '', q = a.q ? (Math.abs(a.q)>1 ? Math.abs(a.q) : '')+(a.q>0 ? '⁺' : '⁻') : '';
+    if (val[i].bad) add('circle', {cx:x, cy:y, r:16*z, class:'over'});
+    const base = {y:y+6*z, style:`font-size:${17*z}px;fill:${val[i].bad ? 'var(--alert)' : letter(a.e)}`};
+    if (left && H){ add('text', {...base, x:x+6*z, 'text-anchor':'end'}, H+a.e); if (q) add('text', {...base, x:x+7*z}, q); }
+    else add('text', {...base, x:x-6*z}, a.e+H+q);
+  });
+  stereo.marks.forEach((m, i) => { const w = freeDir(i); add('text', {x:P[i][0]+Math.cos(w)*15, y:P[i][1]-Math.sin(w)*15+(m==='*' ? 13 : 8), class:'mark', 'text-anchor':'middle'}, m); });
+  if (drag?.to) line(px(drag.from), px(drag.to), 'ghost');
+}
+
+const nearAtom = (p, skip=-1) => { let k = -1, d = Math.max(.32, 14/cam.s); mol.atoms.forEach((a, i) => { const t = Math.hypot(a.x-p.x, a.y-p.y); if (i!==skip && t<d){ d = t; k = i; } }); return k; };
+const nearBond = (p, reach) => { let k = -1, d = reach/cam.s; mol.bonds.forEach((b, i) => {
+  const A = mol.atoms[b.a], B = mol.atoms[b.b], ux = B.x-A.x, uy = B.y-A.y, t = ((p.x-A.x)*ux+(p.y-A.y)*uy)/(ux*ux+uy*uy||1); if (t<.12 || t>.88) return;
+  const e = Math.hypot(p.x-A.x-t*ux, p.y-A.y-t*uy); if (e<d){ d = e; k = i; } }); return k; };
+const isWedge = () => tool==='wedge' || tool==='hash', isCharge = () => tool==='plus' || tool==='minus';
+const aim = (p, e) => { const ai = isWedge() ? -1 : nearAtom(p); return {ai, bi:ai<0 && !isCharge() ? nearBond(p, e.pointerType==='touch' ? 20 : 12) : -1}; };   // 手指比游標粗，感應範圍加大
+
+function freeDir(i){              // 新取代基往最空的方向長
+  const A = mol.atoms[i], used = mol.bonds.filter(b => b.a===i || b.b===i).map(b => { const B = mol.atoms[b.a===i ? b.b : b.a]; return Math.atan2(B.y-A.y, B.x-A.x); });
+  if (!used.length) return Math.PI/6; if (used.length===1) return used[0] + (Math.cos(used[0])<0 === Math.sin(used[0])<=0 ? 1 : -1)*2*Math.PI/3;
+  let best = 0, gap = -1; for (let t=0; t<24; t++){ const w = t*Math.PI/12, g = Math.min(...used.map(u => Math.abs(Math.atan2(Math.sin(w-u), Math.cos(w-u))))); if (g>gap+1e-6){ gap = g; best = w; } } return best;
+}
+const step = b => { if (b.s) b.s = 0; else b.o = b.o%3+1; };   // 楔形先變回普通單鍵，再輪流單、雙、三鍵
+function link(i, j){ const b = mol.bonds.find(b => b.a===i && b.b===j || b.a===j && b.b===i); if (b) step(b); else mol.bonds.push({a:i, b:j, o:1, s:0}); }
+function erase(i){ mol.atoms.splice(i, 1); mol.bonds = mol.bonds.filter(b => b.a!==i && b.b!==i).map(b => ({...b, a:b.a-(b.a>i), b:b.b-(b.b>i)})); }
+function setWedge(b, s){          // 第一下把窄端放在立體中心，第二下換邊，第三下取消
+  const rank = i => (stereo.want.has(i) ? 10 : 0) + mol.bonds.filter(x => x.a===i || x.b===i).length + i/1000, swap = () => { [b.a, b.b] = [b.b, b.a]; };
+  if (!b.s){ if (rank(b.b)>rank(b.a)) swap(); b.s = s; }
+  else if (b.s!==s) b.s = s;
+  else if (rank(b.a)>rank(b.b)) swap();
+  else b.s = 0;
+}
+function placeRing(p, ai, bi){
+  const [n, dbl] = RINGS[tool], R = .5/Math.sin(Math.PI/n); let c = p, t0 = Math.PI/2;
+  if (bi>=0){ const b = mol.bonds[bi], A = mol.atoms[b.a], B = mol.atoms[b.b], mx = (A.x+B.x)/2, my = (A.y+B.y)/2, d = Math.hypot(B.x-A.x, B.y-A.y), nx = -(B.y-A.y)/d, ny = (B.x-A.x)/d, ap = R*Math.cos(Math.PI/n);
+    const crowd = s => mol.atoms.filter(a => Math.hypot(a.x-mx-s*nx*ap, a.y-my-s*ny*ap) < R*1.15).length, s = crowd(1)<=crowd(-1) ? 1 : -1;
+    c = {x:mx+s*nx*ap, y:my+s*ny*ap}; t0 = Math.atan2(A.y-c.y, A.x-c.x); }
+  else if (ai>=0){ const A = mol.atoms[ai], w = freeDir(ai), bound = mol.bonds.some(b => b.a===ai || b.b===ai), k = R + (bound ? 1 : 0); c = {x:A.x+k*Math.cos(w), y:A.y+k*Math.sin(w)}; t0 = w+Math.PI; }
+  const before = structuredClone(mol), attempt = phase => { mol = structuredClone(before);
+    const id = Array.from({length:n}, (_, i) => { const q = {x:c.x+R*Math.cos(t0+i*2*Math.PI/n), y:c.y+R*Math.sin(t0+i*2*Math.PI/n)}; const k = mol.atoms.findIndex(a => Math.hypot(a.x-q.x, a.y-q.y)<.25); return k>=0 ? k : mol.atoms.push({e:'C', ...q, q:0})-1; });
+    id.forEach((a, i) => { const b = id[(i+1)%n]; if (!mol.bonds.some(x => x.a===a && x.b===b || x.a===b && x.b===a)) mol.bonds.push({a, b, o:dbl && i%2===phase ? 2 : 1, s:0}); });
+    if (ai>=0 && !id.includes(ai)) link(ai, id[0]);
+    const v = valence(mol); return {m:mol, score:v.filter(x => x.bad).length*10 + (dbl ? id.filter(i => !mol.bonds.some(b => b.o===2 && (b.a===i || b.b===i))).length : 0)}; };
+  const r = [attempt(0), attempt(1)]; mol = r[1].score<r[0].score ? r[1].m : r[0].m;
+}
+
+ed.addEventListener('pointerdown', e => {
+  if (e.button) return; e.preventDefault(); const p = at(e), {ai, bi} = aim(p, e), a = mol.atoms[ai], b = mol.bonds[bi];
+  if (EL[tool] && !b){ ed.setPointerCapture(e.pointerId); drag = {ai, from:a || p, to:null}; return; }
+  if (!a && !b && !RINGS[tool]) return;
+  if (isWedge() && b.o>1) return hint('只有單鍵能畫成楔形。', true);
+  remember();
+  if (RINGS[tool]) placeRing(p, ai, bi);
+  else if (tool==='erase') a ? erase(ai) : mol.bonds.splice(bi, 1);
+  else if (isWedge()) setWedge(b, tool==='wedge' ? 1 : 6);
+  else if (isCharge()) a.q = Math.max(-2, Math.min(2, a.q + (tool==='plus' ? 1 : -1)));
+  else step(b);
+  changed();
+});
+ed.addEventListener('pointermove', e => {
+  const p = at(e);
+  if (!drag){ if (e.pointerType!=='mouse') return; const h = aim(p, e); if (h.ai!==hot.ai || h.bi!==hot.bi){ hot = h; draw(); } return; }
+  const F = drag.from; if (Math.hypot(p.x-F.x, p.y-F.y) < .4){ drag.to = null; hot = NONE; return draw(); }
+  const k = nearAtom(p, drag.ai), t = Math.round(Math.atan2(p.y-F.y, p.x-F.x)/(Math.PI/12))*Math.PI/12;
+  drag.hit = k; hot = {ai:k, bi:-1}; drag.to = k>=0 ? mol.atoms[k] : {x:F.x+Math.cos(t), y:F.y+Math.sin(t)}; draw();
+});
+ed.addEventListener('pointerup', () => {
+  if (!drag) return; const d = drag; drag = null; remember();
+  const put1 = (x, y) => mol.atoms.push({e:tool, x, y, q:0}) - 1, i = d.ai<0 ? put1(d.from.x, d.from.y) : d.ai, a = mol.atoms[i];
+  if (d.to) link(i, d.hit>=0 ? d.hit : put1(d.to.x, d.to.y));
+  else if (d.ai>=0 && a.e!==tool) a.e = tool;
+  else if (d.ai>=0){ const w = freeDir(i); link(i, put1(a.x+Math.cos(w), a.y+Math.sin(w))); }
+  changed();
+});
+ed.addEventListener('pointercancel', () => { drag = null; draw(); });
+ed.addEventListener('pointerleave', () => { if (!drag && hot!==NONE){ hot = NONE; draw(); } });
+addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key==='z' && e.target.tagName!=='INPUT'){ e.preventDefault(); undo(); } });
+
+/* ========== 4. three.js 檢視器 ========== */
+const view = (() => {
+  const box = $('box'), gl = $('gl'), ov = $('ov'), g = ov.getContext('2d'), FOV = 32, opt = {fill:false, h:true, label:false};
+  let W = 1, H = 1, ratio = 1, data = null, picks = [], t = 1, started = 0, dist = 14, parts = [], queued = false, R, scene, camera, group, sphere, stick, mats = {};
+  const UP = window.THREE && new THREE.Vector3(0, 1, 0);
+  try {
+    R = new THREE.WebGLRenderer({canvas:gl, antialias:true, alpha:true}); R.setClearColor(0, 0);
+    scene = new THREE.Scene(); camera = new THREE.PerspectiveCamera(FOV, 1, .1, 500); group = new THREE.Group();
+    scene.add(group, new THREE.HemisphereLight(0xffffff, 0x7f98a0, .75)); const sun = new THREE.DirectionalLight(0xffffff, .6); sun.position.set(4, 7, 10); scene.add(sun);
+    sphere = new THREE.SphereGeometry(1, 40, 28); stick = new THREE.CylinderGeometry(1, 1, 1, 18);
+  } catch (e) { console.error(e); R = null; $('fail').style.display = 'grid'; }
+  const mat = e => mats[e] || (mats[e] = new THREE.MeshPhongMaterial({color:ball(e), shininess:55, specular:0x444444}));
+  const hidden = i => !opt.h && data.atoms[i].e==='H' && data.atoms.some(a => a.e!=='H');
+  const pos = i => { const a = data.atoms[i], k = t*t*(3-2*t); return new THREE.Vector3(...a.p.map((v, m) => a.f[m] + (v-a.f[m])*k)); };   // t 由 0 到 1：平面圖立起來
+  const radius = e => opt.fill ? el(e).vdw : e==='H' ? .24 : .2 + el(e).vdw*.12;
+  function rebuild(){
+    if (!R) return; parts.forEach(p => group.remove(p.m)); parts = []; if (!data) return ask();
+    data.atoms.forEach((a, i) => { if (hidden(i)) return; const m = new THREE.Mesh(sphere, mat(a.e)); m.scale.setScalar(radius(a.e)); group.add(m); parts.push({m, i}); });
+    if (!opt.fill) data.bonds.forEach(b => { if (hidden(b.a) || hidden(b.b)) return;
+      const n = data.bonds.filter(c => c!==b).map(c => c.a===b.a || c.a===b.b ? c.b : c.b===b.a || c.b===b.b ? c.a : -1).find(i => i>=0);
+      for (let k=0; k<b.o; k++) for (const end of [0, 1]){ const m = new THREE.Mesh(stick, mat(data.atoms[end ? b.b : b.a].e)); group.add(m); parts.push({m, b, end, off:(k-(b.o-1)/2)*.2, n}); } });
+    layout(); ask();
+  }
+  function layout(){
+    const P = data.atoms.map((_, i) => pos(i));
+    parts.forEach(q => { if (!q.b){ q.m.position.copy(P[q.i]); return; }
+      const A = P[q.b.a], B = P[q.b.b], d = B.clone().sub(A), L = d.length()||1e-4; d.multiplyScalar(1/L);
+      const c = A.clone().add(B.clone().sub(A).multiplyScalar(q.end ? .75 : .25));
+      if (q.off){ let s = q.n!==undefined ? P[q.n].clone().sub(A) : new THREE.Vector3(.3, 1, .2); s.sub(d.clone().multiplyScalar(s.dot(d))); if (s.length()<.05){ s = new THREE.Vector3(.9, .1, .4); s.sub(d.clone().multiplyScalar(s.dot(d))); } c.add(s.normalize().multiplyScalar(q.off)); }
+      const w = q.b.o>1 ? .065 : .1; q.m.position.copy(c); q.m.scale.set(w, L/2, w); q.m.quaternion.setFromUnitVectors(UP, d); });
+  }
+  const screen = i => { const v = pos(i).applyQuaternion(group.quaternion), f = H/2/Math.tan(FOV*Math.PI/360)/(dist-v.z); return {x:W/2+v.x*f, y:H/2-v.y*f, z:v.z, r:radius(data.atoms[i].e)*f}; };
+  function paint(){
+    queued = false; if (!R || W<2) return;
+    if (t<1){ t = Math.min(1, (performance.now()-started)/900); layout(); ask(); }
+    camera.position.set(0, 0, dist); R.render(scene, camera); g.setTransform(ratio, 0, 0, ratio, 0, 0); g.clearRect(0, 0, W, H); if (!data) return;
+    const S = data.atoms.map((_, i) => screen(i)), ink = css('--ink'), back = css('--paper'), tint = css('--tint');
+    if (picks.length) for (const [color, width] of [[back, 6], [tint, 3]]){ // 先描一圈底色，壓在深色原子上才看得清楚
+      g.strokeStyle = color; g.lineWidth = width; g.beginPath(); picks.forEach((i, k) => g[k ? 'lineTo' : 'moveTo'](S[i].x, S[i].y)); g.stroke();
+      picks.forEach(i => { g.beginPath(); g.arc(S[i].x, S[i].y, S[i].r+4, 0, 7); g.stroke(); }); }
+    if (!opt.label) return; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '600 15px system-ui,sans-serif'; g.lineWidth = 4; g.lineJoin = 'round'; g.strokeStyle = back; g.fillStyle = ink;
+    S.map((s, i) => ({...s, i})).filter(s => !hidden(s.i)).sort((a, b) => a.z-b.z).forEach(s => { g.strokeText(data.atoms[s.i].e, s.x, s.y); g.fillText(data.atoms[s.i].e, s.x, s.y); });
+  }
+  function ask(){ if (!queued){ queued = true; requestAnimationFrame(paint); } }
+  function fitView(){ if (!data) return; const r = Math.max(...data.atoms.map(a => Math.hypot(...a.p)+el(a.e).vdw*.8)); dist = Math.max(5, r/Math.sin(Math.atan(Math.tan(FOV*Math.PI/360)*Math.min(1, W/H)))); }
+  function measure(){
+    const v = picks.map(i => new THREE.Vector3(...data.atoms[i].p)), deg = x => (x*180/Math.PI).toFixed(1)+'°', names = picks.map(i => data.atoms[i].e).join('–');
+    if (!v.length) return say(MEASURE); if (v.length===1) return say(`已選 ${names}，再點一個原子量距離。`);
+    if (v.length===2) return say(`距離 ${names}：${v[0].distanceTo(v[1]).toFixed(2)} Å`);
+    if (v.length===3) return say(`角度 ${names}：${deg(v[0].sub(v[1]).angleTo(v[2].clone().sub(v[1])))}`);
+    const b1 = v[1].clone().sub(v[0]), b2 = v[2].clone().sub(v[1]), b3 = v[3].clone().sub(v[2]), n1 = b1.clone().cross(b2), n2 = b2.clone().cross(b3); say(`二面角 ${names}：${deg(Math.atan2(b1.dot(n2)*b2.length(), n1.dot(n2)))}`);
+  }
+  const ptr = new Map(); let moved = 0, gap = 0;
+  const turn = (dx, dy) => { const q = new THREE.Quaternion(), L = Math.hypot(dx, dy); if (L) group.quaternion.premultiply(q.setFromAxisAngle(new THREE.Vector3(dy/L, dx/L, 0), L*.009)); ask(); };
+  const zoom = k => { dist = Math.max(3, Math.min(150, dist*k)); ask(); };
+  gl.addEventListener('pointerdown', e => { gl.setPointerCapture(e.pointerId); ptr.set(e.pointerId, [e.clientX, e.clientY]); if (ptr.size===1) moved = 0; gap = 0; });
+  gl.addEventListener('pointermove', e => { const o = ptr.get(e.pointerId); if (!o || !R) return; const dx = e.clientX-o[0], dy = e.clientY-o[1]; ptr.set(e.pointerId, [e.clientX, e.clientY]); moved += Math.hypot(dx, dy);
+    if (ptr.size===1) turn(dx, dy); else { const [a, b] = [...ptr.values()], d = Math.hypot(a[0]-b[0], a[1]-b[1]); if (gap) zoom(gap/d); gap = d; } });
+  const up = e => { const was = ptr.size; ptr.delete(e.pointerId); gap = 0; if (e.type!=='pointerup' || moved>6 || was>1 || !data || !R) return;
+    const r = gl.getBoundingClientRect(), x = e.clientX-r.left, y = e.clientY-r.top; let k = -1, best = 20;
+    data.atoms.forEach((_, i) => { if (hidden(i)) return; const s = screen(i), d = Math.hypot(s.x-x, s.y-y), rank = d<=s.r ? -1000-s.z : d; if (rank<best){ best = rank; k = i; } });   // 點在球上取最前面的，沒點到球就取 20px 內最近的
+    if (k<0) picks = []; else if (picks.includes(k)) picks = picks.filter(i => i!==k); else picks = picks.length===4 ? [k] : [...picks, k]; measure(); ask(); };
+  gl.addEventListener('pointerup', up); gl.addEventListener('pointercancel', up);
+  gl.addEventListener('wheel', e => { e.preventDefault(); if (R) zoom(Math.exp(Math.max(-60, Math.min(60, e.deltaY))*.003)); }, {passive:false});
+  const ro = new ResizeObserver(() => { W = box.clientWidth; H = box.clientHeight; if (!R || !W || !H) return; ratio = Math.min(2, devicePixelRatio||1); R.setPixelRatio(ratio); R.setSize(W, H, false); ov.width = W*ratio; ov.height = H*ratio; camera.aspect = W/H; camera.updateProjectionMatrix(); fitView(); ask(); }); ro.observe(box);
+  function reset(){                // 斜 26 度比較有立體感；四個方向裡挑原子互相遮住最少的
+    if (!R || !data) return; const r = data.atoms.map(a => radius(a.e)); let low = Infinity;
+    for (const [x, y] of [[.8, .6], [-.8, -.6], [-.6, .8], [.6, -.8]]){
+      const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(x, y, 0), -.45), P = data.atoms.map(a => new THREE.Vector3(...a.p).applyQuaternion(q)); let hide = 0;
+      P.forEach((a, i) => { for (let j=0; j<i; j++) hide += Math.max(0, r[i]+r[j]-Math.hypot(a.x-P[j].x, a.y-P[j].y)); });
+      if (hide<low-1e-6){ low = hide; group.quaternion.copy(q); }
+    }
+    fitView(); ask();
+  }
+  return { opt, rebuild, reset, screen, get data(){ return data; }, recolour(){ mats = {}; rebuild(); },
+    show(d){ picks = []; if (d){ for (const k of ['p', 'f']){ const c = [0, 1, 2].map(m => d.atoms.reduce((s, a) => s+a[k][m], 0)/d.atoms.length); d.atoms.forEach(a => a[k] = a[k].map((v, m) => v-c[m])); } orient(d.atoms); }
+      data = d; t = calm.matches || !d ? 1 : 0; started = performance.now(); if (R){ rebuild(); if (d) reset(); } } };
+})();
+
+/* ========== 5. 介面 ========== */
+const poly = (n, r=8.6) => 'M' + Array.from({length:n}, (_, i) => `${(12+r*Math.sin(i*2*Math.PI/n)).toFixed(1)} ${(12-r*Math.cos(i*2*Math.PI/n)).toFixed(1)}`).join('L') + 'Z';
+const icon = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d.startsWith('<') ? d : `<path d="${d}"/>`}</svg>`;
+const NAMES = {C:'碳', N:'氮', O:'氧', S:'硫', P:'磷', F:'氟', Cl:'氯', Br:'溴', I:'碘', H:'氫'};
+const TOOLS = {   // 代號：[名稱, 用法, 圖示]
+  wedge:['楔形鍵，朝向你', '點單鍵變成朝向你的楔形鍵，再點換邊。', '<path class="solid" d="M4 20 15.6 4.6l3.8 3.8z"/>'],
+  hash:['虛線鍵，遠離你', '點單鍵變成遠離你的虛線鍵，再點換邊。', 'M6 17.4l.6.6M8.2 14.7l1.1 1.1M10.4 12l1.6 1.6M12.6 9.3l2.1 2.1M14.8 6.6l2.6 2.6M17 3.9l3.1 3.1'],
+  benzene:['苯環', '點空白、原子或鍵，接上苯環。', `<path d="${poly(6)}"/><circle cx="12" cy="12" r="4.4"/>`],
+  ring6:['六環', '點空白、原子或鍵，接上六環。', poly(6)],
+  ring5:['五環', '點空白、原子或鍵，接上五環。', poly(5)],
+  plus:['正電荷', '點原子，加一個正電荷。', '<circle cx="12" cy="12" r="8"/><path d="M12 8.5v7M8.5 12h7"/>'],
+  minus:['負電荷', '點原子，加一個負電荷。', '<circle cx="12" cy="12" r="8"/><path d="M8.5 12h7"/>'],
+  erase:['擦除', '點原子或鍵，把它刪掉。', 'M9 19l-4.1-4.1a2 2 0 0 1 0-2.8l7.2-7.2a2 2 0 0 1 2.8 0l4.2 4.2a2 2 0 0 1 0 2.8L12.2 19M8.6 8.4l7 7M9 19h10.5']
+};
+for (const e in NAMES) TOOLS[e] = [`${NAMES[e]} ${e}`, `點原子${e==='C' ? '接 C' : `換成 ${e}`}，拖曳拉鍵，點鍵換單雙三鍵。`];
+
+const button = (box, html, label, act) => { const b = document.createElement('button'); b.type = 'button'; b.innerHTML = html; if (label){ b.title = label; b.setAttribute('aria-label', label); } b.onclick = () => act(b); $(box).append(b); return b; };
+const press = (b, on) => b.setAttribute('aria-pressed', on);
+const toolButtons = Object.keys(TOOLS).map(k => { const b = button(NAMES[k] ? 'elements' : 'shapes', NAMES[k] ? `${k}<i></i>` : icon(TOOLS[k][2]), TOOLS[k][0], () => { tool = k; toolButtons.forEach(x => press(x, x===b)); hint(TOOLS[k][1]); }); b.dataset.tool = k; press(b, k===tool); return b; });
+button('edit', icon('M8.5 5 4.5 9l4 4M4.5 9H14a5 5 0 0 1 0 10h-3.5'), '復原', undo);
+button('edit', icon('M5 7h14M9.8 7V4.6h4.4V7M7 7l.8 12.4h8.4L17 7M10.4 10.6v5.4M13.6 10.6v5.4'), '清空畫板', () => { remember(); mol = {atoms:[], bonds:[]}; fit(); changed(); });
+
+const styles = [['球棍', false], ['填充', true]].map(([name, fill]) => { const b = button('style', name, '', () => { view.opt.fill = fill; styles.forEach(x => press(x, x===b)); view.rebuild(); }); press(b, fill===view.opt.fill); return b; });
+for (const [name, key, label] of [['氫', 'h', '顯示氫原子'], ['符號', 'label', '顯示元素符號']]) press(button('show', name, label, b => { view.opt[key] = !view.opt[key]; press(b, view.opt[key]); view.rebuild(); }), view.opt[key]);
+button('show', '重設', '重設視角', () => view.reset());
+
+for (const k in SAMPLES) $('samples').add(new Option(k, k));
+$('samples').onchange = e => { const k = e.target.value; e.target.value = ''; load(SAMPLES[k]); estimate(k); };
+
+$('find').addEventListener('submit', async e => {
+  e.preventDefault(); const name = $('q').value.trim(); if (!name) return $('q').focus();
+  const mine = ++ticket; clearTimeout(timer); $('q').blur(); $('go').disabled = true; hint(`正在向 PubChem 查詢「${name}」…`);
+  try {
+    const r = await lookup(name); if (mine!==ticket) return;
+    const flat = stripH(r.flat), len = flat.bonds.map(b => Math.hypot(flat.atoms[b.a].x-flat.atoms[b.b].x, flat.atoms[b.a].y-flat.atoms[b.b].y)).sort((a, b) => a-b), k = 1/(len[len.length>>1] || 1);
+    flat.atoms.forEach(a => { a.x *= k; a.y *= k; }); load(flat);
+    const more = r.more ? `另有 ${r.more} 筆同名，這是第一筆。` : '';
+    if (r.solid){ // 平面和立體兩個檔的原子順序相同時，動畫從平面結構式立起來
+      const same = r.solid.atoms.length===r.flat.atoms.length && r.solid.atoms.every((a, i) => a.e===r.flat.atoms[i].e), w = {}; r.flat.bonds.forEach(b => { if (b.s) w[b.b] = b.s===1 ? 1 : -1; });
+      view.show({bonds:r.solid.bonds, atoms:r.solid.atoms.map((a, i) => ({e:a.e, q:a.q, p:[a.x, a.y, a.z], f:same ? [r.flat.atoms[i].x*1.45*k, r.flat.atoms[i].y*1.45*k, 0] : [a.x, a.y, 0], w:same && w[i] || 0}))});
+      showFormula(r.solid, r.mw, r.title); say(more+MEASURE); put('src', `PubChem CID ${r.cid} 的理論構形，不是實驗測得。`); drawingNote('在 PubChem 沒有指定方向');
+    } else { estimate(); showFormula(r.flat, r.mw, r.title); if (view.data) put('src', `PubChem（CID ${r.cid}）沒有 3D 資料，改用本頁估算，數值不要寫進報告。`); }
+  } catch (err) { if (mine===ticket) hint(err.message, true); }
+  finally { $('go').disabled = false; }
+});
+
+const recolour = () => { toolButtons.forEach(b => { const i = b.querySelector('i'); if (i) i.style.background = '#'+ball(b.dataset.tool).toString(16).padStart(6, '0'); }); draw(); view.recolour(); };
+night.addEventListener('change', recolour); recolour();
+let width = 0; const ro2 = new ResizeObserver(() => { if (ed.clientWidth!==width){ width = ed.clientWidth; fit(); } draw(); }); ro2.observe(ed);
+fit(); refresh(); estimate('阿斯匹靈');
+</script>
+</body>
+</html>
