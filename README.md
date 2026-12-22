@@ -31,15 +31,6 @@
 - 手性只處理四面體中心，不處理丙二烯、聯苯這類軸手性。
 - 查詢的名稱會送到 PubChem；自己畫的結構只留在瀏覽器裡。
 
-## 放上 GitHub Pages
-
-1. 把 `index.html`、`chem.js`、`test.html`、`README.md` 放在 repo 最外層。
-2. Settings → Pages，Source 選 Deploy from a branch，選放檔案的分支和 `/(root)`，按 Save。
-3. 網址是 `https://帳號.github.io/repo名稱/`。
-4. 打開 `https://帳號.github.io/repo名稱/test.html`，全部通過再給別人用。
-
-免費帳號的 repo 要設成公開才能用 Pages。在自己電腦上試，直接打開 `index.html` 就可以，不用架伺服器。
-
 ## 檔案
 
 | 檔案 | 內容 |
